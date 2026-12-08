@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Libre Mail Tray settings</title>
+<link rel="icon" href="icon.png">
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<header class="top">
+  <img src="icon.png" alt="" width="40" height="40">
+  <div>
+    <h1>Libre Mail Tray</h1>
+    <p class="sub">Settings <span id="version"></span></p>
+  </div>
+</header>
+
+<main>
+  <div id="warning" class="notice warn" role="alert" hidden></div>
+
+  <section id="accounts" aria-labelledby="h-accounts">
+    <h2 id="h-accounts">Mail accounts</h2>
+    <p class="lead">Libre Mail Tray connects to each account by itself and only reads it. It never marks, moves or deletes your mail, so your mail program and phone see everything exactly as before.</p>
+    <div id="account-list"></div>
+    <div id="undo" class="notice" role="status" hidden>
+      <span id="undo-text"></span>
+      <button type="button" id="undo-btn" class="link">Undo</button>
+    </div>
+    <p id="no-accounts" class="empty" hidden>No accounts yet. Add the mailbox you want to be told about, and the tray icon will show its new mail.</p>
+    <button type="button" id="add-account" class="primary">Add an account</button>
+
+    <form id="account-form" class="card form" hidden novalidate>
+      <h3 id="form-title">Add an account</h3>
+      <p class="hint" id="auto-hint">Enter your email address and password. Libre Mail Tray looks up your mail server's settings, as Thunderbird does, and then logs in once to check them.</p>
+      <div class="grid">
+        <label id="email-row">Email address
+          <input name="email" type="email" autocomplete="email" spellcheck="false" placeholder="name@example.com">
+        </label>
+        <label>Password
+          <input name="password" type="password" autocomplete="current-password">
+          <span class="field-note" id="pw-note">The password is kept in your system's password store, not in a file.</span>
+        </label>
+        <label>Name in the tray menu
+          <input name="name" autocomplete="off" placeholder="For example: Personal">
+        </label>
+      </div>
+
+      <div id="found" class="found" hidden>
+        <p id="found-where"></p>
+        <p id="found-summary" class="found-summary"></p>
+      </div>
+
+      <div id="server-fields" hidden>
+        <p class="hint">Your mail provider's help pages list the IMAP server name and port. Libre Mail Tray uses one connection for each account, in addition to the ones your mail program and phone use. Most servers allow about ten at a time.</p>
+        <div class="grid">
+          <label>IMAP server
+            <input name="host" autocomplete="off" spellcheck="false" placeholder="imap.example.com">
+          </label>
+          <label>User name
+            <input name="username" autocomplete="username" spellcheck="false" placeholder="Usually your full email address">
+          </label>
+          <label>Security
+            <select name="security">
+              <option value="tls">SSL/TLS (usually port 993)</option>
+              <option value="starttls">STARTTLS (usually port 143)</option>
+            </select>
+          </label>
+          <label>Port
+            <input name="port" type="number" min="1" max="65535" value="993">
+          </label>
+        </div>
+      </div>
+      <label class="check" id="enabled-row"><input type="checkbox" name="enabled" checked> Watch this account</label>
+      <div class="actions">
+        <button type="button" id="continue-btn" class="primary">Continue</button>
+        <button type="submit" id="save-btn" class="primary">Save</button>
+        <button type="button" id="test-btn">Test connection</button>
+        <button type="button" id="manual-btn">Set up manually</button>
+        <button type="button" id="cancel-btn" class="quiet">Cancel</button>
+      </div>
+      <div id="form-result" class="result" role="status" aria-live="polite"></div>
+    </form>
+  </section>
+
+  <section id="count" aria-labelledby="h-count">
+    <h2 id="h-count">Count and notifications <span class="saved" aria-live="polite"></span></h2>
+    <fieldset>
+      <legend>The number on the tray icon counts</legend>
+      <label class="check"><input type="radio" name="badgeMode" value="since-click"> New mail since you last clicked the icon
+        <span class="field-note">Clicking the icon starts the count again from zero. Mail you leave unread is not counted again.</span></label>
+      <label class="check"><input type="radio" name="badgeMode" value="unread"> All unread mail
+        <span class="field-note">The number goes down only when you read the messages, in any mail program or on your phone.</span></label>
+    </fieldset>
+    <label class="check"><input type="checkbox" name="notify"> Show a notification when new mail arrives</label>
+    <div class="indent">
+      <label class="check"><input type="checkbox" name="notifyStay"> Keep it on screen until I click it</label>
+      <label class="check"><input type="checkbox" name="notifyDetails"> Show the sender and subject</label>
+    </div>
+  </section>
+
+  <section id="mailapp" aria-labelledby="h-mailapp">
+    <h2 id="h-mailapp">Mail program <span class="saved" aria-live="polite"></span></h2>
+    <p class="lead">Clicking the tray icon opens this program. You can choose below what clicking it again does while the program is open.</p>
+    <div id="mailapp-issue" class="notice warn" hidden></div>
+    <label>Program
+      <select name="mailApp" id="mailapp-select"></select>
+    </label>
+    <fieldset>
+      <legend>When the program is already open, clicking the icon</legend>
+      <label class="check"><input type="radio" name="clickWhenOpen" value="close"> Closes it
+        <span class="field-note">It closes the same way as with its own close button. If it asks whether to save a draft, it waits for your answer.</span></label>
+      <label class="check"><input type="radio" name="clickWhenOpen" value="front"> Brings it to the front</label>
+      <label class="check"><input type="radio" name="clickWhenOpen" value="minimize"> Minimizes it, and the next click restores it
+        <span class="field-note">The program keeps running, and its button stays in your panel.</span></label>
+    </fieldset>
+  </section>
+
+  <section id="startup" aria-labelledby="h-startup">
+    <h2 id="h-startup">Start at login <span class="saved" aria-live="polite"></span></h2>
+    <label class="check"><input type="checkbox" name="autostart"> Start Libre Mail Tray when I log in
+      <span class="field-note">It is added to your desktop's Startup Applications, where you can also turn it off.</span></label>
+  </section>
+</main>
+</body>
+</html>
