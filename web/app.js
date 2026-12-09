@@ -47,7 +47,16 @@ function plural(n, one, many) { return n === 1 ? `1 ${one}` : `${n} ${many}`; }
 function statusParts(a) {
   const noun = state.mode === "unread" ? "unread" : "new";
   if (!a.enabled) return ["off", "Not watched. Edit the account and tick “Watch this account” to watch it again."];
-  if (a.problem) return ["problem", a.problem.plain];
+  if (a.problem) {
+    let text = a.problem.plain;
+    const u = state.update;
+    if (state.prefs && !state.prefs.autoUpdate && u && u.possible) {
+      text += u.available
+        ? ` Version ${u.latest} of Libre Mail Tray is available and may fix this; see Updates below.`
+        : " Automatic updates are turned off. A newer version may fix this, so click Check for updates below.";
+    }
+    return ["problem", text];
+  }
   if (a.status === "ok") {
     const missing = (a.folderStatus || []).filter(f => f.problem);
     if (missing.length) return ["problem", missing[0].problem];
@@ -155,6 +164,126 @@ function renderPrefs() {
   issue.textContent = state.mailAppIssue || "";
 }
 
+// ---- Updates ----
+
+let updatePoll = null;
+
+function when(iso) {
+  const d = new Date(iso);
+  if (isNaN(d) || d.getFullYear() < 2000) return "";
+  const today = new Date();
+  const time = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  if (d.toDateString() === today.toDateString()) return `today at ${time}`;
+  return `on ${d.toLocaleDateString([], { month: "long", day: "numeric" })} at ${time}`;
+}
+
+function renderUpdate() {
+  const u = state.update;
+  const box = $("#update-box");
+  const status = $("#update-status");
+  const auto = $('input[name="autoUpdate"]');
+  auto.checked = state.prefs.autoUpdate;
+  if (!u) { box.hidden = true; return; }
+  box.hidden = false;
+  auto.disabled = !u.possible;
+  const check = $("#update-check");
+  const install = $("#update-install");
+  check.hidden = !u.possible;
+  check.disabled = !!u.busy;
+  install.hidden = !(u.possible && u.available && !u.busy);
+  if (u.available) install.textContent = `Install version ${u.latest}`;
+  status.className = "update-status";
+  if (!u.possible) {
+    status.classList.add("problem");
+    status.textContent = u.reason;
+  } else if (u.busy) {
+    status.textContent = u.busy;
+  } else if (u.error) {
+    status.classList.add("problem");
+    status.textContent = u.error;
+  } else if (u.available) {
+    status.textContent = `Version ${u.latest} is available. You are using version ${state.version}.`;
+  } else if (u.latest) {
+    const w = when(u.checked);
+    status.textContent = `You have the newest version, ${state.version}` + (w ? `. Last checked ${w}.` : ".");
+  } else {
+    status.textContent = `You are using version ${state.version}. Libre Mail Tray has not checked for updates yet.`;
+  }
+  $("#update-origin").textContent = u.possible && u.origin ? `Updates come from ${u.origin}.` : "";
+  $("#update-origin").hidden = !(u.possible && u.origin);
+
+  const ch = $("#update-changes");
+  ch.replaceChildren();
+  ch.hidden = !u.updatedFrom;
+  if (u.updatedFrom) {
+    const w = when(u.updatedAt);
+    ch.append(el("h3", {}, `Updated from version ${u.updatedFrom} to ${state.version}` + (w ? ` ${w}` : "")));
+    for (const c of u.changes || []) {
+      if ((u.changes || []).length > 1) ch.append(el("p", { class: "change-version" }, `Version ${c.version}`));
+      ch.append(el("ul", {}, c.items.map(i => el("li", {}, i))));
+    }
+  }
+
+  // While something is happening, follow it; stop when it is done.
+  if (u.busy && !updatePoll) updatePoll = setInterval(followUpdate, 2000);
+  if (!u.busy && updatePoll) { clearInterval(updatePoll); updatePoll = null; }
+}
+
+async function followUpdate() {
+  // While an update is under way, Libre Mail Tray stops answering only
+  // because the install has restarted it (with a new Settings address).
+  const updating = state.update && (state.update.restarting || state.update.installing);
+  try {
+    const res = await fetch("/api/update");
+    if (!res.ok) throw new Error();
+    state.update = await res.json();
+    renderUpdate();
+  } catch (e) {
+    if (updating) {
+      clearInterval(updatePoll);
+      updatePoll = null;
+      const s = $("#update-status");
+      s.className = "update-status";
+      s.textContent = "Libre Mail Tray is restarting with the new version. To continue, open Settings again from the tray menu.";
+      $("#update-check").disabled = true;
+      $("#update-install").hidden = true;
+    }
+  }
+}
+
+async function checkForUpdates() {
+  const s = $("#update-status");
+  $("#update-check").disabled = true;
+  $("#update-install").hidden = true;
+  s.className = "update-status";
+  s.textContent = "Checking for updates…";
+  try {
+    state.update = await api("/api/update/check", {});
+  } catch (e) {
+    try { state.update = await api("/api/update"); } catch (e2) { /* keep the old state */ }
+    renderUpdate();
+    s.className = "update-status problem";
+    s.textContent = e.message;
+    return;
+  }
+  renderUpdate();
+}
+
+async function installUpdate() {
+  $("#update-install").hidden = true;
+  $("#update-check").disabled = true;
+  try {
+    await api("/api/update/install", {});
+    state.update = await api("/api/update");
+    renderUpdate();
+  } catch (e) {
+    const s = $("#update-status");
+    s.className = "update-status problem";
+    s.textContent = e.message;
+    $("#update-check").disabled = false;
+  }
+}
+
 function renderAll() {
   $("#version").textContent = state.version ? `· version ${state.version}` : "";
   const w = $("#warning");
@@ -163,6 +292,7 @@ function renderAll() {
   renderAccounts();
   renderUndo();
   renderPrefs();
+  renderUpdate();
 }
 
 // ---- Account form ----
@@ -434,6 +564,7 @@ async function savePrefs(ev) {
     state = await api("/api/prefs", body);
     renderPrefs();
     renderAccounts();
+    renderUpdate();
     flashSaved(t.closest("section"));
   } catch (e) {
     showPageError(e.message);
@@ -493,7 +624,9 @@ async function init() {
     if (sec.value === "starttls" && port.value === "993") port.value = "143";
     if (sec.value === "tls" && port.value === "143") port.value = "993";
   });
-  for (const s of ["#count", "#mailapp", "#startup"]) $(s).addEventListener("change", savePrefs);
+  for (const s of ["#count", "#mailapp", "#startup", "#updates"]) $(s).addEventListener("change", savePrefs);
+  $("#update-check").addEventListener("click", checkForUpdates);
+  $("#update-install").addEventListener("click", installUpdate);
 
   const hash = location.hash.slice(1);
   if (hash === "folders") {
@@ -501,6 +634,8 @@ async function init() {
     $("#accounts").scrollIntoView();
   } else if (hash === "mailapp") {
     $("#mailapp").scrollIntoView();
+  } else if (hash === "updates") {
+    $("#updates").scrollIntoView();
   } else if (state.accounts.length === 0) {
     openForm("");
   }

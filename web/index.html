@@ -122,6 +122,21 @@
     <label class="check"><input type="checkbox" name="autostart"> Start Libre Mail Tray when I log in
       <span class="field-note">It is added to your desktop's Startup Applications, where you can also turn it off.</span></label>
   </section>
+
+  <section id="updates" aria-labelledby="h-updates">
+    <h2 id="h-updates">Updates <span class="saved" aria-live="polite"></span></h2>
+    <label class="check"><input type="checkbox" name="autoUpdate"> Keep Libre Mail Tray up to date automatically
+      <span class="field-note">Once a day, Libre Mail Tray asks the place it was downloaded from whether a newer version exists. If one does, it is installed automatically, and a notification tells you. When this is off, nothing is checked until you click Check for updates.</span></label>
+    <div id="update-box">
+      <p id="update-status" class="update-status" role="status" aria-live="polite"></p>
+      <p id="update-origin" class="field-note"></p>
+      <div class="actions">
+        <button type="button" id="update-check">Check for updates</button>
+        <button type="button" id="update-install" class="primary" hidden>Install</button>
+      </div>
+      <div id="update-changes" class="changes" hidden></div>
+    </div>
+  </section>
 </main>
 </body>
 </html>

@@ -65,6 +65,15 @@ var connectionLimitWords = []string{
 	"mail_max_userip_connections",
 }
 
+// Words a mail server uses when it cannot log anyone in right now, for
+// example during maintenance. Dovecot (used by Riseup and many others) says
+// "[UNAVAILABLE] Account is temporarily unavailable."
+var temporaryLoginWords = []string{
+	"[unavailable]", "temporarily unavailable", "temporary failure", "try again later",
+	"try later", "[inuse]", "[serverbug]", "service unavailable", "server is busy",
+	"internal error", "timed out",
+}
+
 // Words that mean the user name or password was wrong.
 var loginWords = []string{
 	"authenticationfailed", "authentication failed", "invalid credentials",
@@ -112,7 +121,16 @@ func explain(err error, a *Account) *Problem {
 		if strings.Contains(lower, "logindisabled") || strings.Contains(lower, "plaintext") || strings.Contains(lower, "privacyrequired") {
 			return p("login-disabled", "The mail server does not allow logging in over this connection. Click Edit and choose SSL/TLS or STARTTLS as the security setting.", false, 0)
 		}
-		return p("login", "The mail server did not accept the login for this account. Click Edit to check the user name and password. The server's own words are shown below.", false, 0)
+		for _, w := range temporaryLoginWords {
+			if strings.Contains(lower, w) {
+				// The server is fine with the password but cannot log anyone
+				// in at the moment. Short outages pass without a warning.
+				return quiet(p("unavailable", "The mail server cannot log this account in right now. This is a problem on the mail server's side, and your password is not affected. Libre Mail Tray will keep trying and connect again automatically.", true, 0))
+			}
+		}
+		// An answer that names no known cause: try again now and then, but
+		// rarely enough that a wrong password cannot lock the account.
+		return p("login-other", "The mail server did not accept the login for this account, and its answer (shown below) does not say whether the password is wrong. Libre Mail Tray will try again every half hour. If this continues, click Edit to check the user name and password.", true, 30*time.Minute)
 	}
 	if errors.Is(err, errNoSTARTTLS) {
 		return p("no-starttls", fmt.Sprintf("The server %s does not offer STARTTLS on port %d. Try SSL/TLS on port 993 instead.", server, a.Port), false, 0)
@@ -203,6 +221,10 @@ func testWording(p *Problem, a *Account) string {
 	switch p.Kind {
 	case "login":
 		return "The mail server rejected the user name or password. Check them and try again."
+	case "login-other":
+		return "The mail server did not accept the login. Its answer is shown below; check the user name and password and try again."
+	case "unavailable":
+		return "The mail server cannot log this account in right now. This is a problem on the mail server's side; try again in a few minutes."
 	case "password-missing":
 		return "Enter the password for this mailbox first."
 	case "keyring":

@@ -82,7 +82,16 @@ func TestExplain(t *testing.T) {
 	check(atStage(stageConnect, errors.New("Maximum number of connections from user+IP exceeded (mail_max_userip_connections=10)")), "too-many-connections", true)
 	check(atStage(stageLogin, errors.New("[ALERT] Too many simultaneous connections. (Failure)")), "too-many-connections", true)
 	check(atStage(stageLogin, errors.New("[AUTHENTICATIONFAILED] Authentication failed.")), "login", false)
-	check(atStage(stageLogin, errors.New("Something odd")), "login", false)
+	check(atStage(stageLogin, errors.New("Something odd")), "login-other", true)
+	// Riseup's answer on Dec 9, 2026 during a short outage: not a wrong password.
+	check(atStage(stageLogin, errors.New("Account is temporarily unavailable.")), "unavailable", true)
+	check(atStage(stageLogin, errors.New("[UNAVAILABLE] Internal error occurred. Refer to server log for more information.")), "unavailable", true)
+	if !explain(atStage(stageLogin, errors.New("Account is temporarily unavailable.")), a).Quiet {
+		t.Error("a short server outage should not show a warning at once")
+	}
+	if p := explain(atStage(stageLogin, errors.New("Something odd")), a); p.RetryAfter < 30*time.Minute {
+		t.Errorf("an unexplained login refusal should be retried rarely, got %v", p.RetryAfter)
+	}
 	check(atStage(stageConnect, &net.DNSError{Err: "no such host", Name: "x", IsNotFound: true}), "unknown-server", true)
 	check(atStage(stageConnect, &net.DNSError{Err: "server misbehaving", Name: "x", IsTemporary: true}), "offline", true)
 	check(atStage(stageConnect, &net.OpError{Op: "dial", Err: os.NewSyscallError("connect", syscall.ECONNREFUSED)}), "refused", true)
@@ -261,5 +270,45 @@ func TestUndoBeatsRemovalTimer(t *testing.T) {
 	h.finishRemoval(r) // the timer firing just after Undo
 	if _, err := getPassword("a1"); err != nil {
 		t.Fatalf("password lost after Undo: %v", err)
+	}
+}
+
+// An account cut off for a while no longer adds its old count to the badge
+// (Dec 9, 2026: a red 1 stayed while the account could not log in).
+func TestStaleCountNotShown(t *testing.T) {
+	cfg := defaultConfig()
+	cfg.Accounts = []Account{{ID: "a1", Host: "imap.example.com", Username: "me", Enabled: true, Folders: []string{"INBOX"}}}
+	cfg.normalize()
+	st := &State{Baselines: map[string]map[string]Baseline{"a1": {"INBOX": {UIDValidity: 7, UID: 10}}}}
+	h := newHub(cfg, t.TempDir()+"/settings.json", "", st, t.TempDir()+"/state.json")
+	h.accts["a1"] = &acctState{status: "ok", folders: map[string]*FolderInfo{"INBOX": {UIDValidity: 7, UIDNext: 12, Unseen: []uint32{11}}}}
+	if s := h.summaryLocked(); s.Count != 1 {
+		t.Fatalf("count while connected = %d, want 1", s.Count)
+	}
+	acc := h.accts["a1"]
+	acc.problem = explain(atStage(stageLogin, errors.New("Account is temporarily unavailable.")), &cfg.Accounts[0])
+	acc.problemSince = time.Now()
+	if s := h.summaryLocked(); s.Count != 1 || s.Warning {
+		t.Fatalf("a brief outage: count %d warning %v, want 1 and no warning", s.Count, s.Warning)
+	}
+	acc.problemSince = time.Now().Add(-3 * time.Minute)
+	if s := h.summaryLocked(); s.Count != 0 || !s.Warning {
+		t.Fatalf("a lasting outage: count %d warning %v, want 0 and a warning", s.Count, s.Warning)
+	}
+}
+
+func TestLogStaysSmall(t *testing.T) {
+	t.Setenv("LIBRE_MAIL_TRAY_STATE", t.TempDir())
+	openLog()
+	defer func() { logMu.Lock(); logFile.Close(); logFile = nil; logMu.Unlock() }()
+	for i := 0; i < 1000; i++ {
+		logf("line %d", i)
+	}
+	data, err := os.ReadFile(filepath.Join(stateDir(), "libre-mail-tray.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(data), "\n"); n > 2*logKeep || !strings.Contains(string(data), "line 999") {
+		t.Fatalf("log has %d lines (or lost the newest)", n)
 	}
 }

@@ -35,7 +35,10 @@ only for now; Windows and macOS are planned.
 - **Explains problems in plain words.** If a password is wrong, a server name is mistyped, a security
   certificate cannot be verified, or the server refuses because too many programs are connected to
   the mailbox, Settings says so and suggests what to do. A wrong password is not retried
-  automatically, because repeated failed logins can lock an account.
+  automatically, because repeated failed logins can lock an account. When the mail server itself is
+  briefly unavailable, Libre Mail Tray keeps trying and connects again as soon as the server is back.
+- **Keeps itself up to date.** Once a day it checks for a newer version and installs it, and a
+  notification tells you when that has happened. You can turn this off in Settings.
 
 ## Before you begin
 
@@ -59,7 +62,8 @@ On Debian 13, install Go and Git with this command (other systems use their own 
 sudo apt install golang-go git
 ```
 
-Download Libre Mail Tray, then build it and install it into your home folder:
+Download Libre Mail Tray, then build it and install it into your home folder. Keep the
+`LibreMailTray` folder afterwards: automatic updates are built from it.
 
 ```bash
 git clone https://github.com/rjc3rd/LibreMailTray.git
@@ -94,8 +98,15 @@ Your passwords are kept in your system's password store, never in a file. The ot
 
 Libre Mail Tray connects only to your own mail servers and, while you add an account, to the places
 where mail providers publish their server settings: the provider's own setup file over HTTPS, the
-domain's DNS records, and common server names such as imap.example.com. It does not ask any outside directory (such as Mozilla's list of providers), it
-sends no usage data, and it does not check for updates by itself.
+domain's DNS records, and common server names such as imap.example.com. It does not ask any outside
+directory (such as Mozilla's list of providers), and it sends no usage data.
+
+While automatic updates are on, Libre Mail Tray also asks the place you downloaded it from (the
+`origin` of your `LibreMailTray` folder, normally github.com) once a day whether a newer version
+exists. It uses Git for this, exactly as `git ls-remote` would, and sends nothing about you or your
+accounts. When a newer version exists, it is downloaded with Git, and building it may download
+libraries through Go's module proxy, as the first build did. With automatic updates off, nothing is
+checked until you click **Check for updates** in Settings.
 
 It uses one connection to each account, in addition to the connections your mail program and phone
 use. Mail servers limit how many connections one mailbox may have open at once, usually to about
@@ -104,8 +115,18 @@ Mail Tray tries again a few minutes later.
 
 ## Update it
 
-To update to the newest version, download the changes and build and install again from the
-`LibreMailTray` folder:
+Libre Mail Tray updates itself. Once a day it checks for a newer version, and when it finds one, it
+downloads it into your `LibreMailTray` folder, builds it, installs it and restarts. A notification
+tells you when this has happened, and Settings lists what changed. If the Settings page is open, the
+update waits until you have closed it, so nothing you are typing is lost. Your accounts and settings
+are always kept.
+
+You can turn automatic updates off under **Updates** in Settings. The **Check for updates** button
+there checks at once, and when a newer version exists, **Install version …** installs it.
+
+Automatic updates need the folder you installed from, so do not delete or move it. They also leave the
+folder alone if you have changed its files yourself. In those cases, or to update by hand, run these
+commands in the `LibreMailTray` folder:
 
 ```bash
 git pull
@@ -113,7 +134,7 @@ packaging/build.sh
 packaging/install-home.sh
 ```
 
-If Libre Mail Tray is running, the install restarts it. Your accounts and settings are kept.
+If Libre Mail Tray is running, the install restarts it.
 
 ## Remove it
 

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"time"
 )
 
 // Baseline marks where "new since I last clicked" starts in one folder:
@@ -15,9 +16,16 @@ type Baseline struct {
 }
 
 // State is the small amount of data the app keeps between runs. It is written
-// only when the person clicks the icon, when accounts change, and on exit.
+// only when the person clicks the icon, when accounts change, after the daily
+// update check, and on exit.
 type State struct {
 	Baselines map[string]map[string]Baseline `json:"baselines"` // account ID → folder → baseline
+
+	LastVersion     string    `json:"lastVersion,omitempty"`     // the version that ran last
+	UpdatedFrom     string    `json:"updatedFrom,omitempty"`     // the version before the last update
+	UpdatedAt       time.Time `json:"updatedAt,omitempty"`       // when that update was first started
+	LastUpdateCheck time.Time `json:"lastUpdateCheck,omitempty"` // last successful update check
+	LatestSeen      string    `json:"latestSeen,omitempty"`      // newest version found then
 }
 
 func statePath() string { return filepath.Join(stateDir(), "state.json") }

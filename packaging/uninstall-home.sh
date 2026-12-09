@@ -15,7 +15,9 @@ while pgrep -u "$(id -u)" -x libre-mail-tray >/dev/null 2>&1 && [ $i -lt 30 ]; d
 done
 rm -f "$HOME/.local/bin/libre-mail-tray" \
       "$DATA/applications/libre-mail-tray.desktop" \
-      "$CONF/autostart/libre-mail-tray.desktop"
+      "$CONF/autostart/libre-mail-tray.desktop" \
+      "$DATA/libre-mail-tray/installed-from"
+rmdir "$DATA/libre-mail-tray" 2>/dev/null || true
 for size in 48 64 128 256; do
   rm -f "$DATA/icons/hicolor/${size}x${size}/apps/libre-mail-tray.png"
 done

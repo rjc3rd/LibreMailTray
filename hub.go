@@ -61,6 +61,7 @@ type Hub struct {
 	ui         UI
 	notifier   Notifier
 	lastCount  int
+	updateNote string // a failed automatic update, for the tray tooltip
 	started    bool
 }
 
@@ -589,6 +590,8 @@ var shortProblem = map[string]string{
 	"keyring":              "password store locked",
 	"too-many-connections": "too many connections",
 	"login":                "login not accepted",
+	"login-other":          "login not accepted",
+	"unavailable":          "server temporarily unavailable",
 	"login-disabled":       "check the security setting",
 	"no-starttls":          "check the security setting",
 	"not-tls":              "check the security setting",
@@ -611,6 +614,12 @@ func (st *acctState) showsWarning(now time.Time) bool {
 		return false
 	}
 	return !st.problem.Quiet || now.Sub(st.problemSince) > 2*time.Minute
+}
+
+// stale reports whether an account's last known count should no longer be
+// shown: it has a problem that is shown as a warning.
+func (st *acctState) stale(now time.Time) bool {
+	return st.problem != nil && st.showsWarning(now)
 }
 
 func (h *Hub) countLocked(a *Account, st *acctState) (int, bool) {
@@ -652,11 +661,16 @@ func (h *Hub) summaryLocked() Summary {
 			continue
 		}
 		n, any := h.countLocked(a, st)
-		s.Count += n
 		warn := st.showsWarning(now)
 		if warn {
 			s.Warning = true
 		}
+		if st.stale(now) {
+			// The account has been cut off for a while, so its last count
+			// may no longer be true (mail read, moved or deleted since).
+			n = 0
+		}
+		s.Count += n
 		var line string
 		switch {
 		case st.problem != nil && (warn || !any):
@@ -697,6 +711,18 @@ func (h *Hub) summaryLocked() Summary {
 	if len(problems) > 0 {
 		sort.Strings(problems)
 		s.Tooltip += "\n" + strings.Join(problems, "\n")
+		if !h.cfg.Prefs.AutoUpdate {
+			// The problem may be one a newer version handles better.
+			if h.state.LatestSeen != "" && newerVersion(h.state.LatestSeen, version) {
+				s.Tooltip += "\nVersion " + h.state.LatestSeen + " is available and may fix this. Open Settings to install it."
+			} else {
+				s.Tooltip += "\nAutomatic updates are turned off. A newer version may fix this, so open Settings and click Check for updates."
+			}
+		}
+	}
+	if h.updateNote != "" {
+		s.Warning = true
+		s.Tooltip += "\nUpdate: " + h.updateNote + ". Settings has the details."
 	}
 	return s
 }
@@ -738,6 +764,9 @@ func (h *Hub) Snapshot(withPasswords bool) (cfg *Config, views []AccountView, wa
 				}
 			}
 			v.Count, _ = h.countLocked(&a, st)
+			if st.stale(now) {
+				v.Count = 0
+			}
 			for _, f := range a.Folders {
 				fv := FolderView{Name: f}
 				if info := st.folders[f]; info != nil {
@@ -760,4 +789,50 @@ func (h *Hub) Snapshot(withPasswords bool) (cfg *Config, views []AccountView, wa
 		}
 	}
 	return
+}
+
+// UpdateState returns the update part of the saved state.
+func (h *Hub) UpdateState() State {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return State{LastVersion: h.state.LastVersion, UpdatedFrom: h.state.UpdatedFrom, UpdatedAt: h.state.UpdatedAt,
+		LastUpdateCheck: h.state.LastUpdateCheck, LatestSeen: h.state.LatestSeen}
+}
+
+// RecordUpdateCheck saves when the last update check worked and what it found.
+func (h *Hub) RecordUpdateCheck(t time.Time, latest string) {
+	h.mu.Lock()
+	h.state.LastUpdateCheck, h.state.LatestSeen = t, latest
+	h.saveStateLocked()
+	h.mu.Unlock()
+}
+
+// RecordVersion notes the running version and returns the previous one when
+// it was different ("" on the first start).
+func (h *Hub) RecordVersion(v string) (from string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.state.LastVersion == v {
+		return ""
+	}
+	from = h.state.LastVersion
+	h.state.LastVersion = v
+	if from != "" && newerVersion(v, from) {
+		h.state.UpdatedFrom, h.state.UpdatedAt = from, time.Now()
+	} else {
+		h.state.UpdatedFrom, h.state.UpdatedAt = "", time.Time{}
+	}
+	h.saveStateLocked()
+	return from
+}
+
+// SetUpdateNote shows (or clears, with "") a failed update in the tray.
+func (h *Hub) SetUpdateNote(note string) {
+	h.mu.Lock()
+	changed := h.updateNote != note
+	h.updateNote = note
+	h.mu.Unlock()
+	if changed {
+		h.refresh()
+	}
 }

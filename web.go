@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"path"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -26,10 +27,17 @@ import (
 var webFiles embed.FS
 
 type webUI struct {
-	app  *App
-	port int
-	key  string
-	srv  *http.Server
+	app      *App
+	port     int
+	key      string
+	srv      *http.Server
+	lastUsed atomic.Int64 // when the Settings page last asked for anything (Unix seconds)
+}
+
+// inUse reports whether the Settings page was open recently. An open page
+// asks for the status every few seconds while it can be seen.
+func (w *webUI) inUse(within time.Duration) bool {
+	return w != nil && time.Since(time.Unix(w.lastUsed.Load(), 0)) < within
 }
 
 func startWeb(app *App) (*webUI, error) {
@@ -54,6 +62,9 @@ func startWeb(app *App) (*webUI, error) {
 	mux.HandleFunc("/api/account/discover", w.apiAccountDiscover)
 	mux.HandleFunc("/api/folders", w.apiFolders)
 	mux.HandleFunc("/api/check", w.apiCheck)
+	mux.HandleFunc("/api/update", w.apiUpdate)
+	mux.HandleFunc("/api/update/check", w.apiUpdateCheck)
+	mux.HandleFunc("/api/update/install", w.apiUpdateInstall)
 	w.srv = &http.Server{
 		Handler:           w.guard(mux),
 		ReadHeaderTimeout: 10 * time.Second,
@@ -106,6 +117,7 @@ func (w *webUI) guard(next http.Handler) http.Handler {
 			w.expired(rw)
 			return
 		}
+		w.lastUsed.Store(time.Now().Unix())
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			if o := r.Header.Get("Origin"); o != "" && o != w.origin() && o != fmt.Sprintf("http://localhost:%d", w.port) {
 				http.Error(rw, "Changes are accepted only from the Settings page.", http.StatusForbidden)
@@ -192,6 +204,7 @@ type stateResponse struct {
 	DefaultApp   string        `json:"defaultApp"`
 	MailAppIssue string        `json:"mailAppIssue,omitempty"`
 	Removed      *Account      `json:"removed,omitempty"`
+	Update       *UpdateView   `json:"update,omitempty"`
 }
 
 func (w *webUI) state(full bool) stateResponse {
@@ -215,6 +228,8 @@ func (w *webUI) state(full bool) stateResponse {
 			resp.MailApps = []MailApp{}
 		}
 		resp.DefaultApp = defaultMailAppID()
+		u := w.app.updates.View()
+		resp.Update = &u
 		if _, err := findMailApp(cfg.Prefs.MailApp); err != nil {
 			resp.MailAppIssue = err.Error()
 		}
@@ -530,5 +545,38 @@ func (w *webUI) apiCheck(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.app.hub.CheckNow()
+	writeJSON(rw, map[string]bool{"ok": true})
+}
+
+func (w *webUI) apiUpdate(rw http.ResponseWriter, r *http.Request) {
+	writeJSON(rw, w.app.updates.View())
+}
+
+// apiUpdateCheck asks for the newest version now. It waits for the answer
+// (git gives up after two minutes at most).
+func (w *webUI) apiUpdateCheck(rw http.ResponseWriter, r *http.Request) {
+	var in struct{}
+	if !readJSON(rw, r, &in) {
+		return
+	}
+	if err := w.app.updates.Check(); err != nil {
+		writeErr(rw, err.Error())
+		return
+	}
+	writeJSON(rw, w.app.updates.View())
+}
+
+// apiUpdateInstall starts installing the newer version in the background;
+// the page follows its progress through /api/update.
+func (w *webUI) apiUpdateInstall(rw http.ResponseWriter, r *http.Request) {
+	var in struct{}
+	if !readJSON(rw, r, &in) {
+		return
+	}
+	if v := w.app.updates.View(); !v.Possible || !v.Available || v.Busy != "" {
+		writeErr(rw, "There is nothing to install right now. Reload the page to see the current state.")
+		return
+	}
+	go func() { _ = w.app.updates.Install() }()
 	writeJSON(rw, map[string]bool{"ok": true})
 }

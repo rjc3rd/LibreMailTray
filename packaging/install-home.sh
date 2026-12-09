@@ -3,6 +3,8 @@
 #   ~/.local/bin/libre-mail-tray           the program
 #   ~/.local/share/applications/...        the menu entry
 #   ~/.local/share/icons/hicolor/...       the icon
+#   ~/.local/share/libre-mail-tray/installed-from
+#                                          this folder, for automatic updates
 # Start at login is a checkbox in the app's Settings.
 set -eu
 cd "$(dirname "$0")/.."
@@ -17,6 +19,17 @@ mkdir -p "$BIN" "$DATA/applications"
 # Stop a running copy so the file can be replaced; it is started again below
 # only if it was running.
 running=no
+started=no
+# If anything below fails after the running copy was stopped, start it again
+# (the old or the new program, whichever is in place), so mail keeps being
+# watched. This matters most for automatic updates, which run this script.
+restart() {
+  if [ "$running" = yes ] && [ "$started" = no ] && [ -x "$BIN/libre-mail-tray" ]; then
+    started=yes
+    setsid "$BIN/libre-mail-tray" --background >/dev/null 2>&1 < /dev/null &
+  fi
+}
+trap restart EXIT
 if pgrep -u "$(id -u)" -x libre-mail-tray >/dev/null 2>&1; then
   running=yes
   pkill -u "$(id -u)" -x libre-mail-tray || true
@@ -44,7 +57,7 @@ Type=Application
 Name=Libre Mail Tray
 GenericName=Mail notifier
 Comment=Shows new mail in the system tray
-Exec=$BIN/libre-mail-tray
+Exec="$BIN/libre-mail-tray"
 Icon=libre-mail-tray
 Terminal=false
 Categories=Network;Utility;
@@ -55,12 +68,16 @@ command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database -q
 # If start at login is on, point it at this copy.
 AUTO="${XDG_CONFIG_HOME:-$HOME/.config}/autostart/libre-mail-tray.desktop"
 if [ -f "$AUTO" ]; then
-  sed -i "s|^Exec=.*|Exec=$BIN/libre-mail-tray --background|" "$AUTO"
+  sed -i "s|^Exec=.*|Exec=\"$BIN/libre-mail-tray\" --background|" "$AUTO"
 fi
+
+# Remember this folder, so Libre Mail Tray can update itself from it.
+mkdir -p "$DATA/libre-mail-tray"
+pwd > "$DATA/libre-mail-tray/installed-from"
 
 echo "Installed Libre Mail Tray $("$BIN/libre-mail-tray" --version | cut -d' ' -f4)."
 if [ "$running" = yes ]; then
-  setsid "$BIN/libre-mail-tray" --background >/dev/null 2>&1 < /dev/null &
+  restart
   echo "It was running, so it has been started again."
 else
   echo "Start it from the applications menu: Libre Mail Tray."

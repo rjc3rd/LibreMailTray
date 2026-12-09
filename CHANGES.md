@@ -1,5 +1,25 @@
 # Changes
 
+## 0.4.0 (December 9, 2026)
+
+- When a mail server answers that an account is temporarily unavailable, as mail servers do during
+  maintenance, Libre Mail Tray no longer treats this like a wrong password. It keeps trying and
+  connects again as soon as the server is back, and a warning appears only if the problem lasts more
+  than two minutes. Before, it stopped trying and showed "login not accepted" until it was restarted.
+- A login refusal whose reason the server does not explain is now retried every half hour instead of
+  never. A plainly wrong password is still not retried, because repeated failed logins can lock an
+  account.
+- While an account cannot be reached, its earlier count no longer stays on the icon, because that
+  count may no longer be true.
+- Libre Mail Tray can now keep itself up to date. Once a day it asks the place it was downloaded from
+  whether a newer version exists, then downloads, builds and installs it, and a notification tells
+  you. This is on by default and can be turned off under Updates in Settings, which also has a Check
+  for updates button and lists what changed after an update.
+- With automatic updates turned off, account warnings suggest checking for updates, because a newer
+  version may fix the problem.
+- The log file now stays small during long runs, and the menu entry works even when the path to your
+  home folder contains a space.
+
 ## 0.3.1 (December 8, 2026)
 
 The first version published on GitHub.

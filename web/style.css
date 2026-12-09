@@ -144,3 +144,12 @@ button:disabled { opacity: .55; cursor: default; }
 .result.bad { color: var(--bad); }
 .saved { font-size: .9rem; font-weight: 400; color: var(--ok); }
 [hidden] { display: none !important; }
+
+.update-status { margin: 12px 0 4px; }
+.update-status.problem { color: var(--bad); }
+#update-origin { margin: 0 0 4px; overflow-wrap: anywhere; }
+.changes { margin-top: 16px; padding: 14px 18px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); }
+.changes h3 { margin-bottom: 4px; }
+.changes ul { margin: 6px 0 0; padding-left: 1.2em; }
+.changes li { margin: 4px 0; text-wrap: pretty; }
+.change-version { margin: 10px 0 0; font-weight: 600; }

@@ -17,7 +17,7 @@ import (
 	"fyne.io/systray"
 )
 
-const version = "0.3.1"
+const version = "0.4.0"
 
 // App ties the pieces together.
 type App struct {
@@ -26,6 +26,7 @@ type App struct {
 	web      *webUI
 	notifier Notifier
 	finder   *discoverer // settings lookup; nil = the real one
+	updates  *updater
 
 	toggleMu   sync.Mutex
 	lastToggle time.Time
@@ -96,6 +97,9 @@ func main() {
 		app.hub.setUI(app.tray, nil)
 	}
 
+	app.updates = newUpdater(app)
+	app.noteUpdated()
+
 	app.web, err = startWeb(app)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Libre Mail Tray could not start its Settings page: %v\n", err)
@@ -134,6 +138,13 @@ func main() {
 		app.hub.Start()
 		go app.watchMailApp()
 		go app.watchSleep()
+		// The first update check waits a few minutes, so a start at login
+		// does not compete with everything else that starts then.
+		delay := 3 * time.Minute
+		if d, err := time.ParseDuration(os.Getenv("LIBRE_MAIL_TRAY_UPDATE_DELAY")); err == nil {
+			delay = d // development and tests
+		}
+		go app.updates.loop(delay)
 		if len(cfg.Accounts) == 0 || warning != "" {
 			app.OpenSettings("")
 		}

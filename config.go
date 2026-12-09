@@ -33,6 +33,7 @@ type Prefs struct {
 	NotifyDetails bool   `json:"notifyDetails"` // include sender and subject
 	ClickWhenOpen string `json:"clickWhenOpen"` // "close", "front" or "minimize"
 	MailApp       string `json:"mailApp"`       // desktop file ID; "" = system default
+	AutoUpdate    bool   `json:"autoUpdate"`    // check once a day and install new versions
 }
 
 type Config struct {
@@ -60,6 +61,7 @@ func defaultConfig() *Config {
 			NotifyStay:    true,
 			NotifyDetails: true,
 			ClickWhenOpen: ClickClose,
+			AutoUpdate:    true,
 		},
 	}
 }
