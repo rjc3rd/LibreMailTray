@@ -17,7 +17,7 @@ import (
 	"fyne.io/systray"
 )
 
-const version = "0.4.0"
+const version = "0.4.1"
 
 // App ties the pieces together.
 type App struct {
@@ -134,6 +134,9 @@ func main() {
 	systray.SetOnTapped(func() { go app.ToggleMailApp(true) })
 
 	systray.Run(func() {
+		// The mail count takes the desktop's badge color, and follows it
+		// when the theme changes.
+		watchCountColor(app.tray.colorChanged)
 		app.tray.setup()
 		app.hub.Start()
 		go app.watchMailApp()

@@ -10,23 +10,34 @@ import (
 type tray struct {
 	app *App
 
-	mu       sync.Mutex
-	last     Summary
-	haveLast bool
-	lines    []*systray.MenuItem
-	mApp     *systray.MenuItem
-	mClear   *systray.MenuItem
-	appName  string
-	appOpen  bool
-	appMode  string
+	mu        sync.Mutex
+	last      Summary
+	haveLast  bool
+	lastColor badgeColors
+	lines     []*systray.MenuItem
+	mApp      *systray.MenuItem
+	mClear    *systray.MenuItem
+	appName   string
+	appOpen   bool
+	appMode   string
 }
 
 func newTray(app *App) *tray { return &tray{app: app} }
 
+// colorChanged redraws the icon after the desktop's badge color changed.
+func (t *tray) colorChanged() {
+	t.mu.Lock()
+	s, ok := t.last, t.haveLast
+	t.mu.Unlock()
+	if ok {
+		t.Update(s)
+	}
+}
+
 // setup runs once systray is ready; it builds the menu.
 func (t *tray) setup() {
 	systray.SetTitle("Libre Mail Tray")
-	systray.SetIcon(iconPNG(64, iconNoAccounts, 0, false))
+	systray.SetIcon(iconPNG(64, iconNoAccounts, 0, false, false, currentCountColor()))
 	systray.SetTooltip("Libre Mail Tray")
 
 	// Up to 12 account lines; unused ones stay hidden.
@@ -78,8 +89,10 @@ func (t *tray) setup() {
 // Update shows a new summary: icon, tooltip and the account lines.
 func (t *tray) Update(s Summary) {
 	t.mu.Lock()
-	changedIcon := !t.haveLast || t.last.Count != s.Count || t.last.Warning != s.Warning || t.last.NoAccounts != s.NoAccounts
-	t.last, t.haveLast = s, true
+	cc := currentCountColor()
+	changedIcon := !t.haveLast || t.last.Count != s.Count || t.last.Warning != s.Warning || t.last.Stopped != s.Stopped ||
+		t.last.NoAccounts != s.NoAccounts || t.lastColor != cc
+	t.last, t.haveLast, t.lastColor = s, true, cc
 	lines := t.lines
 	t.mu.Unlock()
 	if lines == nil {
@@ -90,7 +103,7 @@ func (t *tray) Update(s Summary) {
 		if s.NoAccounts {
 			kind = iconNoAccounts
 		}
-		systray.SetIcon(iconPNG(64, kind, s.Count, s.Warning))
+		systray.SetIcon(iconPNG(64, kind, s.Count, s.Warning, s.Stopped, cc))
 	}
 	systray.SetTooltip("Libre Mail Tray\n" + s.Tooltip)
 	for i, m := range lines {

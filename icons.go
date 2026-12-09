@@ -23,9 +23,9 @@ var (
 	colEnvelope     = color.RGBA{0x2f, 0x7d, 0xe1, 0xff} // blue: nothing new
 	colEnvelopeIdle = color.RGBA{0x8a, 0x90, 0x99, 0xff} // grey: no account watched
 	colFlap         = color.RGBA{0xff, 0xff, 0xff, 0xff}
-	colBadge        = color.RGBA{0xd9, 0x30, 0x25, 0xff} // red: mail waiting
 	colWarn         = color.RGBA{0xf2, 0xa1, 0x1f, 0xff} // amber: a problem
 	colWarnText     = color.RGBA{0x2a, 0x1a, 0x00, 0xff}
+	colStopped      = color.RGBA{0xd9, 0x30, 0x25, 0xff} // red "!": stopped trying, needs you
 	colRing         = color.RGBA{0xff, 0xff, 0xff, 0xff}
 )
 
@@ -36,22 +36,28 @@ const (
 	iconNoAccounts
 )
 
-// renderIcon draws the tray icon at size×size pixels. count > 0 adds the red
-// badge with the number; warn adds the amber warning badge (the count wins
-// when both apply, and the tooltip names the problem).
-func renderIcon(size int, kind iconKind, count int, warn bool) image.Image {
+// renderIcon draws the tray icon at size×size pixels. count > 0 adds the
+// count badge in the upper left corner, in the desktop's badge color, where
+// the panel puts its own badges. warn adds the warning badge in the lower
+// right corner: amber while Libre Mail Tray is still trying, red once it has
+// stopped trying for an account. Both can show at once.
+func renderIcon(size int, kind iconKind, count int, warn, stopped bool, cc badgeColors) image.Image {
 	img := image.NewRGBA(image.Rect(0, 0, size, size))
 	s := float32(size) / 64
 	body := colEnvelope
 	if kind == iconNoAccounts {
 		body = colEnvelopeIdle
 	}
-	badge := count > 0 || warn
-	// The envelope fills the icon when there is no badge, and moves up and
-	// left a little to make room for one.
+	// The envelope fills the icon when there is no badge, and moves away
+	// from the corner a badge takes.
 	x0, y0, x1, y1 := float32(4), float32(12), float32(60), float32(52)
-	if badge {
-		x0, y0, x1, y1 = 2, 6, 54, 44
+	switch {
+	case count > 0 && warn:
+		x0, y0, x1, y1 = 9, 19, 57, 52
+	case count > 0:
+		x0, y0, x1, y1 = 12, 21, 63, 59
+	case warn:
+		x0, y0, x1, y1 = 1, 5, 52, 43
 	}
 	fillRoundRect(img, x0*s, y0*s, x1*s, y1*s, 6*s, body)
 	// The flap: two white strokes from the top corners to the middle.
@@ -65,25 +71,32 @@ func renderIcon(size int, kind iconKind, count int, warn bool) image.Image {
 		if count > 99 {
 			text = "99+"
 		}
-		drawBadge(img, s, text, colBadge, colFlap)
+		drawBadge(img, s, text, cc.bg, cc.fg, true)
+	}
+	if warn && stopped {
+		drawBadge(img, s, "!", colStopped, colFlap, false)
 	} else if warn {
-		drawBadge(img, s, "!", colWarn, colWarnText)
+		drawBadge(img, s, "!", colWarn, colWarnText, false)
 	}
 	return img
 }
 
-// drawBadge draws a round (or, for longer numbers, pill-shaped) badge in the
-// lower right corner with a white ring around it.
-func drawBadge(img *image.RGBA, s float32, text string, bg, fg color.Color) {
+// drawBadge draws a round (or, for longer numbers, pill-shaped) badge with a
+// white ring around it, in the upper left or the lower right corner.
+func drawBadge(img *image.RGBA, s float32, text string, bg, fg color.Color, upperLeft bool) {
 	size := float32(img.Bounds().Dx())
-	r := 17 * s
-	face := badgeFace(float64(25 * s))
+	r := 15 * s
+	face := badgeFace(float64(23 * s))
 	tw := float32(font.MeasureString(face, text).Ceil())
 	width := float32(math.Max(float64(2*r), float64(tw+14*s)))
 	cx1 := size - 1*s
 	cx0 := cx1 - width
 	cy1 := size - 1*s
 	cy0 := cy1 - 2*r
+	if upperLeft {
+		cx0, cy0 = 1*s, 1*s
+		cx1, cy1 = cx0+width, cy0+2*r
+	}
 	ring := 2.5 * s
 	fillRoundRect(img, cx0-ring, cy0-ring, cx1+ring, cy1+ring, r+ring, colRing)
 	fillRoundRect(img, cx0, cy0, cx1, cy1, r, bg)
@@ -171,11 +184,11 @@ func dot(img *image.RGBA, cx, cy, rad float32, c color.Color) {
 	fillRoundRect(img, cx-rad, cy-rad, cx+rad, cy+rad, rad, c)
 }
 
-func iconPNG(size int, kind iconKind, count int, warn bool) []byte {
+func iconPNG(size int, kind iconKind, count int, warn, stopped bool, cc badgeColors) []byte {
 	var buf bytes.Buffer
-	_ = png.Encode(&buf, renderIcon(size, kind, count, warn))
+	_ = png.Encode(&buf, renderIcon(size, kind, count, warn, stopped, cc))
 	return buf.Bytes()
 }
 
 // appIconPNG is the icon for the application menu and notifications.
-func appIconPNG(size int) []byte { return iconPNG(size, iconNormal, 0, false) }
+func appIconPNG(size int) []byte { return iconPNG(size, iconNormal, 0, false, false, badgeColors{}) }

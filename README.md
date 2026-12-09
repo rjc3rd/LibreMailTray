@@ -17,7 +17,10 @@ only for now; Windows and macOS are planned.
 ## What it does
 
 - **Counts new mail across all your accounts.** The number on the icon is the total. Right-click the
-  icon to see how many messages are waiting in each account.
+  icon to see how many messages are waiting in each account. The number sits in the upper left
+  corner, where many panels show their own badges, and it takes its color from your desktop: on
+  Cinnamon the badge color of the Desktop theme, on GNOME and KDE the accent color, and blue
+  everywhere else. Warnings appear in the lower right corner, so both can show at the same time.
 - **Learns about new mail at once.** It uses IMAP IDLE, the same feature mail programs use, so the
   server tells it about a new message as soon as it arrives. Extra folders that you choose to watch
   are checked about once a minute.
@@ -36,7 +39,10 @@ only for now; Windows and macOS are planned.
   certificate cannot be verified, or the server refuses because too many programs are connected to
   the mailbox, Settings says so and suggests what to do. A wrong password is not retried
   automatically, because repeated failed logins can lock an account. When the mail server itself is
-  briefly unavailable, Libre Mail Tray keeps trying and connects again as soon as the server is back.
+  unavailable, Libre Mail Tray keeps trying, first after a few seconds and then less and less often,
+  up to once an hour, and connects again once the server is back. If a whole day passes without
+  success, it stops trying and the warning on the icon turns from amber to red. A red warning always
+  means that Libre Mail Tray has stopped trying and needs you; Check for mail now in the tray menu tries again.
 - **Keeps itself up to date.** Once a day it checks for a newer version and installs it, and a
   notification tells you when that has happened. You can turn this off in Settings.
 

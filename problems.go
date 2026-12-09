@@ -24,6 +24,11 @@ type Problem struct {
 	// Quiet problems (a dropped connection) are not shown as a warning
 	// unless they last for a while.
 	Quiet bool `json:"-"`
+	// Stopped means Libre Mail Tray is no longer trying by itself: the
+	// problem needs the person (a wrong password), or it lasted a whole day.
+	Stopped bool `json:"stopped"`
+	// GaveUp means it stopped after a whole day of failed tries.
+	GaveUp bool `json:"gaveUp"`
 }
 
 // Stages of a connection, so an error can be explained by where it happened.
@@ -125,12 +130,12 @@ func explain(err error, a *Account) *Problem {
 			if strings.Contains(lower, w) {
 				// The server is fine with the password but cannot log anyone
 				// in at the moment. Short outages pass without a warning.
-				return quiet(p("unavailable", "The mail server cannot log this account in right now. This is a problem on the mail server's side, and your password is not affected. Libre Mail Tray will keep trying and connect again automatically.", true, 0))
+				return quiet(p("unavailable", "The mail server cannot log this account in right now. This is a problem on the mail server's side, and your password is not affected. Libre Mail Tray will keep trying, less often as time passes, and connect again automatically.", true, 0))
 			}
 		}
 		// An answer that names no known cause: try again now and then, but
 		// rarely enough that a wrong password cannot lock the account.
-		return p("login-other", "The mail server did not accept the login for this account, and its answer (shown below) does not say whether the password is wrong. Libre Mail Tray will try again every half hour. If this continues, click Edit to check the user name and password.", true, 30*time.Minute)
+		return p("login-other", "The mail server did not accept the login for this account, and its answer (shown below) does not say whether the password is wrong. Libre Mail Tray will try again in half an hour and then once an hour. If this continues, click Edit to check the user name and password.", true, 30*time.Minute)
 	}
 	if errors.Is(err, errNoSTARTTLS) {
 		return p("no-starttls", fmt.Sprintf("The server %s does not offer STARTTLS on port %d. Try SSL/TLS on port 993 instead.", server, a.Port), false, 0)
@@ -200,18 +205,54 @@ func folderMissing(err error) bool {
 
 // retryDelay grows the pause after repeated quiet failures: 5 s, 15 s, 30 s,
 // 1 min, 2 min, then 5 min.
+// The waits between tries while a problem lasts: one quick try for a
+// passing hiccup, then slower and slower, and then once an hour. A problem
+// with a longer wait of its own (RetryAfter) never waits less than that.
+var retrySteps = []time.Duration{5 * time.Second, 2 * time.Minute, 5 * time.Minute, 30 * time.Minute, time.Hour}
+
+// After a whole day of failed tries, Libre Mail Tray stops trying by itself.
+var giveUpAfter = 24 * time.Hour
+
+// How long a quiet problem lasts before it shows as a warning. Longer than
+// the second wait, so a short outage passes without a warning.
+var quietFor = 3 * time.Minute
+
 func retryDelay(p *Problem, attempt int) time.Duration {
-	if p.RetryAfter > 0 {
-		return p.RetryAfter
-	}
-	steps := []time.Duration{5 * time.Second, 15 * time.Second, 30 * time.Second, time.Minute, 2 * time.Minute, 5 * time.Minute}
 	if attempt < 0 {
 		attempt = 0
 	}
-	if attempt >= len(steps) {
-		attempt = len(steps) - 1
+	if attempt >= len(retrySteps) {
+		attempt = len(retrySteps) - 1
 	}
-	return steps[attempt]
+	d := retrySteps[attempt]
+	if p.RetryAfter > d {
+		d = p.RetryAfter
+	}
+	return d
+}
+
+// stopped marks a problem as one Libre Mail Tray no longer retries by
+// itself. gaveUp says it stopped after a day of failed tries.
+func stopped(p *Problem, gaveUp bool) *Problem {
+	q := *p
+	q.Retry, q.Quiet, q.Stopped, q.GaveUp = false, false, true, gaveUp
+	if gaveUp {
+		q.Plain = gaveUpWords(p)
+	}
+	return &q
+}
+
+func gaveUpWords(p *Problem) string {
+	return "Libre Mail Tray tried to connect to this account for a whole day without success, so it has stopped trying. " +
+		"The last answer was: " + strings.TrimSuffix(firstSentence(p.Plain), ".") + ". " +
+		"To try once more, choose Check for mail now in the tray menu. Restarting Libre Mail Tray starts another day of tries."
+}
+
+func firstSentence(s string) string {
+	if i := strings.Index(s, ". "); i >= 0 {
+		return s[:i+1]
+	}
+	return s
 }
 
 // testWording rewords a problem for the Test connection button, where the

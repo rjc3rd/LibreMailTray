@@ -106,10 +106,48 @@ func TestExplain(t *testing.T) {
 	}
 }
 
+// The owner's schedule (Dec 9, 2026): one quick try, then 2 minutes,
+// 5 minutes, half an hour, and once an hour from then on.
 func TestRetryDelayGrows(t *testing.T) {
 	p := &Problem{Retry: true}
-	if retryDelay(p, 0) != 5*time.Second || retryDelay(p, 99) != 5*time.Minute {
-		t.Fatal("unexpected delays")
+	want := []time.Duration{5 * time.Second, 2 * time.Minute, 5 * time.Minute, 30 * time.Minute, time.Hour, time.Hour}
+	for i, w := range want {
+		if d := retryDelay(p, i); d != w {
+			t.Errorf("try %d: wait %v, want %v", i, d, w)
+		}
+	}
+	if retryDelay(p, 999) != time.Hour {
+		t.Error("the wait should stay at one hour")
+	}
+	// A problem with a longer wait of its own never waits less than that.
+	slow := &Problem{Retry: true, RetryAfter: 30 * time.Minute}
+	if retryDelay(slow, 0) != 30*time.Minute || retryDelay(slow, 9) != time.Hour {
+		t.Error("RetryAfter should be the shortest wait")
+	}
+	// One day of tries at this pace is about 24 logins.
+	var total time.Duration
+	n := 0
+	for total < giveUpAfter {
+		total += retryDelay(p, n)
+		n++
+	}
+	if n < 20 || n > 30 {
+		t.Errorf("%d tries in a day", n)
+	}
+}
+
+func TestStoppedProblem(t *testing.T) {
+	a := &Account{Host: "imap.example.com", Port: 993}
+	p := explain(atStage(stageLogin, errors.New("Account is temporarily unavailable.")), a)
+	q := stopped(p, true)
+	if q.Retry || q.Quiet || !q.Stopped || !q.GaveUp || q.Kind != "unavailable" {
+		t.Fatalf("stopped = %+v", q)
+	}
+	if !p.Retry || p.Stopped {
+		t.Fatal("stopped must not change the original problem")
+	}
+	if !strings.Contains(q.Plain, "The last answer was: The mail server cannot log this account in right now. To try once more, choose Check for mail now") {
+		t.Fatalf("wording: %q", q.Plain)
 	}
 }
 

@@ -55,7 +55,7 @@ function statusParts(a) {
         ? ` Version ${u.latest} of Libre Mail Tray is available and may fix this; see Updates below.`
         : " Automatic updates are turned off. A newer version may fix this, so click Check for updates below.";
     }
-    return ["problem", text];
+    return [a.problem.stopped ? "problem stopped" : "problem", text];
   }
   if (a.status === "ok") {
     const missing = (a.folderStatus || []).filter(f => f.problem);

@@ -110,6 +110,10 @@ func (w *watcher) stopped() bool {
 func (w *watcher) run() {
 	defer close(w.done)
 	attempt := 0
+	// When the current run of failed tries began (zero while connected).
+	// It uses the program's own clock, which stands still while the laptop
+	// sleeps, so "a whole day" means a day of trying.
+	var failingSince time.Time
 	for {
 		w.hub.setConnecting(w.acct.ID)
 		connected, err := w.session()
@@ -118,10 +122,22 @@ func (w *watcher) run() {
 		}
 		if connected {
 			attempt = 0
+			failingSince = time.Time{}
 		}
 		prob := explain(err, &w.acct)
 		if prob == nil { // asked to reconnect
 			continue
+		}
+		if failingSince.IsZero() {
+			failingSince = time.Now()
+		}
+		switch {
+		case !prob.Retry:
+			prob = stopped(prob, false)
+		case time.Since(failingSince) >= giveUpAfter:
+			// A whole day without success: stop trying by itself. Check for mail now,
+			// the laptop waking up or a changed account still try once more.
+			prob = stopped(prob, true)
 		}
 		logf("account %s (%s): %s: %v", w.acct.ID, w.acct.Host, prob.Kind, err)
 		w.hub.setProblem(w.acct.ID, prob)

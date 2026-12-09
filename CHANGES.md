@@ -1,5 +1,23 @@
 # Changes
 
+## 0.4.1 (December 9, 2026)
+
+- The number of new messages now sits in the upper left corner of the icon, where Cinnamon and
+  other panels show their own badges, and it takes its color from your desktop. On Cinnamon it uses
+  the badge color of the theme chosen under Themes → Desktop, on GNOME and KDE the accent color you
+  chose, and blue everywhere else. When you switch themes, the icon changes with them.
+- Warnings moved to the lower right corner, so the number of new messages and a warning can now show
+  at the same time. Before, the number hid the warning.
+- When a mail server cannot be reached, Libre Mail Tray now waits longer and longer between tries:
+  a few seconds, then two minutes, five minutes and half an hour, and then once an hour. Before, it
+  kept trying every five minutes for as long as the problem lasted.
+- After a whole day without success, Libre Mail Tray stops trying for that account, and the warning
+  on the icon turns red. Check for mail now in the tray menu tries once more, and restarting Libre
+  Mail Tray starts a new day of tries. A wrong password, which is never retried automatically, also
+  shows a red warning now, so red always means that Libre Mail Tray has stopped trying and needs
+  you, while amber means it is still trying.
+- A short outage now has to last more than three minutes, instead of two, before a warning appears.
+
 ## 0.4.0 (December 9, 2026)
 
 - When a mail server answers that an account is temporarily unavailable, as mail servers do during

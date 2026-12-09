@@ -14,6 +14,7 @@ import (
 type Summary struct {
 	Count      int
 	Warning    bool
+	Stopped    bool // an account is no longer being retried: the warning is red
 	NoAccounts bool
 	Tooltip    string
 	Lines      []string // one line per account for the tray menu
@@ -613,7 +614,7 @@ func (st *acctState) showsWarning(now time.Time) bool {
 		}
 		return false
 	}
-	return !st.problem.Quiet || now.Sub(st.problemSince) > 2*time.Minute
+	return !st.problem.Quiet || now.Sub(st.problemSince) > quietFor
 }
 
 // stale reports whether an account's last known count should no longer be
@@ -665,6 +666,9 @@ func (h *Hub) summaryLocked() Summary {
 		if warn {
 			s.Warning = true
 		}
+		if st.problem != nil && st.problem.Stopped {
+			s.Stopped = true
+		}
 		if st.stale(now) {
 			// The account has been cut off for a while, so its last count
 			// may no longer be true (mail read, moved or deleted since).
@@ -677,6 +681,9 @@ func (h *Hub) summaryLocked() Summary {
 			short := shortProblem[st.problem.Kind]
 			if !warn {
 				short = "connecting…"
+			}
+			if st.problem.GaveUp {
+				short += ", stopped trying"
 			}
 			line = name + ": " + short
 			if warn {

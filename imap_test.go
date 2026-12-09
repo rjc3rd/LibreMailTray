@@ -7,10 +7,12 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"errors"
 	"math/big"
 	"net"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -26,6 +28,17 @@ import (
 type updBackend struct {
 	*memory.Backend
 	ch chan backend.Update
+	// unavailable makes every login fail the way Riseup's did on Dec 9, 2026.
+	unavailable atomic.Bool
+	refused     atomic.Int32 // logins refused that way
+}
+
+func (b *updBackend) Login(ci *imap.ConnInfo, username, password string) (backend.User, error) {
+	if b.unavailable.Load() {
+		b.refused.Add(1)
+		return nil, errors.New("[UNAVAILABLE] Account is temporarily unavailable.")
+	}
+	return b.Backend.Login(ci, username, password)
 }
 
 func (b *updBackend) Updates() <-chan backend.Update { return b.ch }
@@ -266,6 +279,59 @@ func TestMissingFolderAndWrongPassword(t *testing.T) {
 	if !strings.Contains(v[0].Problem.Plain, "rejected the user name or password") || v[0].Problem.Detail == "" {
 		t.Fatalf("problem = %+v", v[0].Problem)
 	}
+	// A wrong password is never retried by itself, so the warning is red.
+	if !v[0].Problem.Stopped || v[0].Problem.GaveUp || !ui.get().Stopped {
+		t.Fatalf("a wrong password should show as stopped: %+v, summary %+v", v[0].Problem, ui.get())
+	}
+}
+
+// An outage on the mail server's side: quiet at first, then a warning, then
+// after a whole day of failed tries Libre Mail Tray stops trying (red). Check
+// now tries once more, and when the server is back everything is normal.
+// The day and the waits are shortened for the test.
+func TestOutageRetriesThenGivesUp(t *testing.T) {
+	oldSteps, oldGive, oldQuiet := retrySteps, giveUpAfter, quietFor
+	retrySteps = []time.Duration{20 * time.Millisecond, 40 * time.Millisecond, 80 * time.Millisecond}
+	giveUpAfter, quietFor = 1500*time.Millisecond, 400*time.Millisecond
+	t.Cleanup(func() { retrySteps, giveUpAfter, quietFor = oldSteps, oldGive, oldQuiet })
+
+	ts := startServer(t)
+	h, ui, _ := setupHub(t, ts, BadgeSinceClick, []string{"INBOX"})
+	waitFor(t, "connected", func() bool { return strings.Contains(strings.Join(ui.get().Lines, ""), "no new mail") })
+
+	problem := func() *Problem {
+		_, v, _, _ := h.Snapshot(false)
+		return v[0].Problem
+	}
+	tries := func() int32 { return ts.be.refused.Load() }
+
+	ts.be.unavailable.Store(true)
+	h.Reconnect()
+	waitFor(t, "server unavailable, still trying", func() bool {
+		p := problem()
+		return p != nil && p.Kind == "unavailable" && !p.Stopped && ui.get().Warning && !ui.get().Stopped
+	})
+	waitFor(t, "stopped trying after the shortened day", func() bool {
+		p := problem()
+		return p != nil && p.GaveUp && ui.get().Stopped
+	})
+	p := problem()
+	if !strings.Contains(p.Plain, "whole day") || !strings.Contains(p.Plain, "cannot log this account in right now") || !strings.Contains(strings.Join(ui.get().Lines, ""), "stopped trying") {
+		t.Fatalf("gave-up wording: %q, lines %q", p.Plain, ui.get().Lines)
+	}
+	// Once stopped, it really stops: no new tries.
+	n := tries()
+	time.Sleep(500 * time.Millisecond)
+	if tries() != n {
+		t.Fatalf("still trying after giving up: %d → %d tries", n, tries())
+	}
+
+	// The server comes back; Check now tries once more and connects.
+	ts.be.unavailable.Store(false)
+	h.CheckNow()
+	waitFor(t, "connected again after Check now", func() bool {
+		return problem() == nil && !ui.get().Warning && !ui.get().Stopped
+	})
 }
 
 func TestTestAccountAndListFolders(t *testing.T) {

@@ -81,6 +81,8 @@ p, .field-note, .hint { text-wrap: pretty; }
 .status.problem::before { background: var(--warn-line); }
 .status.problem { color: var(--warn-text); }
 @media (prefers-color-scheme: light) { .status.problem { color: #7a4f00; } }
+.status.problem.stopped::before { background: var(--bad); }
+.status.problem.stopped { color: var(--bad); }
 .folders-line { color: var(--muted); font-size: .93rem; margin: 4px 0 0 17px; }
 details { margin: 6px 0 0 17px; font-size: .9rem; color: var(--muted); }
 details code { overflow-wrap: anywhere; white-space: pre-wrap; }
